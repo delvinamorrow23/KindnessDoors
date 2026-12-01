@@ -192,6 +192,8 @@ details.grown p{margin-top:8px;font-size:15px}
 .card-body ol.lead{margin:0;padding-left:1.4em;display:grid;gap:8px;font-size:17px;line-height:1.45}
 .card-body ol.lead li::marker{font-weight:800;color:var(--ink-soft)}
 .need{font-size:16px;line-height:1.45}
+.swap{display:grid;gap:6px}
+.swap .choices{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .note{font-size:15px;color:var(--ink-soft);margin-top:8px}
 .ages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .ages div{background:var(--wash);border-radius:14px;padding:10px 12px;font-size:15.5px;line-height:1.45;min-width:0}
@@ -598,7 +600,13 @@ const saved = load(STORE_KEY, {});
 let done = new Set(clean(saved.done));
 let opened = new Set(clean(saved.opened));
 let picks = {};
-if(saved.picks && typeof saved.picks === 'object'){ for(const k in saved.picks){ const i = +k, v = saved.picks[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && [1,2,3].includes(v)) picks[i] = v; } }
+/* other acts from the guide for a door: same kindness skill first, then the same door color */
+function altsFor(i){
+  const d = DOORS[i];
+  const same = DOORS.filter(x => x !== d && x.skill === d.skill).map(x => x.n);
+  return same.length ? same : DOORS.filter(x => x !== d && x.k === d.k).map(x => x.n);
+}
+if(saved.picks && typeof saved.picks === 'object'){ for(const k in saved.picks){ const i = +k, v = saved.picks[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && altsFor(i).includes(v)) picks[i] = v; } }
 done.forEach(i => opened.add(i));
 function persist(){ save(STORE_KEY, { done:[...done], opened:[...opened], picks }); }
 
@@ -741,20 +749,29 @@ function renderCard(){
   const top = el('div','card-top');
   top.append(guideTile(d, 'guide-tile'));
   const head = el('div');
-  head.append(el('p','who', 'Day ' + d.n + ' · Dec ' + d.n), el('h3', null, d.t), el('p','label', d.skill));
+  const alts = altsFor(i), a = alts.includes(picks[i]) ? DOORS[picks[i] - 1] : d;
+  head.append(el('p','who', 'Day ' + d.n + ' · Dec ' + d.n), el('h3', null, a.t), el('p','label', a.skill));
   top.append(head);
 
   const body = el('div','card-body');
-  const need = el('div'); need.append(el('p','step-label','You’ll need'), el('p','need', d.need)); body.append(need);
+  const sw = el('div','swap');
+  if(a !== d) sw.append(el('p','soft', 'A different idea, from Day ' + a.n + ' in the guide.'));
+  const swb = el('div','choices');
+  const tryBtn = el('button','pill','Try a different idea'); tryBtn.type = 'button';
+  tryBtn.addEventListener('click', () => { const k = alts.indexOf(picks[i]); if(k + 1 < alts.length) picks[i] = alts[k + 1]; else delete picks[i]; persist(); renderCard(); });
+  swb.append(tryBtn);
+  if(a !== d){ const back = el('button','linkish','Back to Day ' + d.n + '’s idea'); back.type = 'button'; back.addEventListener('click', () => { delete picks[i]; persist(); renderCard(); }); swb.append(back); }
+  sw.append(swb); body.append(sw);
+  const need = el('div'); need.append(el('p','step-label','You’ll need'), el('p','need', a.need)); body.append(need);
   const lead = el('div'); lead.append(el('p','step-label','How to lead it'));
-  const ol = el('ol','lead'); d.steps.forEach(s => ol.append(el('li', null, s))); lead.append(ol);
-  d.notes.forEach(n => lead.append(el('p','note', n)));
+  const ol = el('ol','lead'); a.steps.forEach(s => ol.append(el('li', null, s))); lead.append(ol);
+  a.notes.forEach(n => lead.append(el('p','note', n)));
   body.append(lead);
   const ages = el('div','ages');
-  const y = el('div'); y.append(el('b', null, 'For ages 3 to 5'), document.createTextNode(d.young));
-  const o = el('div'); o.append(el('b', null, 'For ages 6 to 8'), document.createTextNode(d.old));
+  const y = el('div'); y.append(el('b', null, 'For ages 3 to 5'), document.createTextNode(a.young));
+  const o = el('div'); o.append(el('b', null, 'For ages 6 to 8'), document.createTextNode(a.old));
   ages.append(y, o); body.append(ages);
-  const sh = el('div'); sh.append(el('p','step-label','Ask your child'), el('p','shine', d.ask)); body.append(sh);
+  const sh = el('div'); sh.append(el('p','step-label','Ask your child'), el('p','shine', a.ask)); body.append(sh);
 
   if(done.has(i)){
     const msg = el('div','done-msg');
@@ -773,8 +790,8 @@ function renderCard(){
 
   const det = el('details','grown');
   det.append(el('summary', null, 'For grown-ups'));
-  const sk = el('p'); sk.append(el('b', null, 'Kindness skill: '), document.createTextNode(d.skill + ' (study p. ' + d.p + ')')); det.append(sk);
-  det.append(el('p','saw', 'What the study found: ' + d.found));
+  const sk = el('p'); sk.append(el('b', null, 'Kindness skill: '), document.createTextNode(a.skill + ' (study p. ' + a.p + ')')); det.append(sk);
+  det.append(el('p','saw', 'What the study found: ' + a.found));
   const src = el('p','soft');
   src.append(document.createTextNode('Source: Sesame Workshop, '));
   src.append(el('i', null, 'K is for Kind Study 2026'));
