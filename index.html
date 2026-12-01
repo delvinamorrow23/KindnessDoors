@@ -298,6 +298,20 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
   #printDoors h2{font-size:18px;margin:2px 0 6px}
   #printDoors p{margin:3px 0}
 }
+
+/* sign-up gate */
+.gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) var(--gutter-r) max(16px,env(safe-area-inset-bottom,0px)) var(--gutter-l);background:rgba(11,13,42,.82);overflow-y:auto}
+.gate[hidden]{display:none}
+.gate-card{width:min(460px,100%);background:var(--paper);color:var(--ink);border:3px solid var(--shade);border-radius:var(--radius-panel);box-shadow:10px 12px 0 var(--shade);padding:clamp(20px,5vw,32px);text-align:left}
+.gate-doors{display:flex;justify-content:center;gap:6px;margin:-4px 0 10px}
+.gate-doors img{width:52px;height:auto}
+.gate h2{font-size:clamp(26px,6vw,34px);line-height:1.05;margin:4px 0 10px}
+.gate p{margin:0 0 10px}
+.gate .field input{margin-bottom:2px}
+.gate .btn{width:100%;margin-top:4px}
+.gate .fine{font-size:13.5px;color:var(--ink-soft);margin:12px 0 0}
+body.gated{overflow:hidden}
+@media print{.gate{display:none!important}body.gated{overflow:visible}}
 </style>
 </head>
 <body>
@@ -408,7 +422,7 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
       <div>
         <p class="label soft">For grown-ups</p>
         <h2 id="joinTitle">Keep the kindness going after the holidays.</h2>
-        <p>Get a short family kindness idea from Gleea now and then. The countdown is free with or without an email.</p>
+        <p>Get a short family kindness idea from Gleea now and then. The countdown is free.</p>
         <p class="soft fine" style="margin-top:10px">We never ask for a child’s name, email or photo.</p>
       </div>
       <form id="joinForm" novalidate>
@@ -959,6 +973,99 @@ paintVillage();
 renderCard();
 track('visit');
 connect();
+</script>
+<div class="gate" id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateLede">
+  <div class="gate-card">
+    <div class="gate-doors" id="gateDoors" aria-hidden="true"></div>
+    <p class="label soft">For grown-ups</p>
+    <h2 id="gateTitle">Sign up to open the 24 doors.</h2>
+    <p id="gateLede">Enter your email to start your family’s kindness countdown. It’s free. You’ll also get a short family kindness idea from Gleea now and then.</p>
+    <form id="gateForm" novalidate>
+      <div class="field">
+        <label for="gateEmail">Your email</label>
+        <input type="email" id="gateEmail" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
+      </div>
+      <div class="hp" aria-hidden="true"><label for="gateWebsite">Leave this empty</label><input type="text" id="gateWebsite" name="website" tabindex="-1" autocomplete="off"></div>
+      <label class="check"><input type="checkbox" id="gateConsent" required><span id="gateConsentText">I’m 18 or older and I’d like to get family kindness emails from Gleea. I can unsubscribe at any time.</span></label>
+      <button type="submit" class="btn btn-primary" id="gateBtn">Open the doors →</button>
+      <p class="status" role="status" id="gateStatus"></p>
+    </form>
+    <p class="fine">We never ask for a child’s name, email or photo. Your doors stay on this device. Gleea is not affiliated with or endorsed by Sesame Workshop.</p>
+  </div>
+</div>
+
+<script>
+/* sign-up gate: shows once per device until a grown-up signs up */
+(function(){
+  const JOINED = 'gleea-doors-joined-v1', PENDING = 'gleea-doors-pending-v1';
+  const gate = document.getElementById('gate');
+  const behind = Array.from(document.body.children).filter(n => n !== gate && n.tagName !== 'SCRIPT');
+  const get = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
+  const set = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
+  const drop = k => { try{ localStorage.removeItem(k); }catch(e){} };
+  const canSend = () => typeof sendHubSpot === 'function' && typeof hubspotReady === 'function' && hubspotReady();
+
+  function markJoined(){
+    set(JOINED, '1');
+    const j = document.getElementById('join'); if(j) j.hidden = true;
+    document.querySelectorAll('a[href="#join"]').forEach(a => { a.hidden = true; });
+  }
+  function close(){
+    gate.hidden = true;
+    document.body.classList.remove('gated');
+    behind.forEach(n => { n.inert = false; n.removeAttribute('aria-hidden'); });
+    const t = document.getElementById('doors'); if(t && t.focus){ t.setAttribute('tabindex','-1'); t.focus({ preventScroll:true }); }
+  }
+  function open(){
+    try{
+      const box = document.getElementById('gateDoors');
+      ['red','blue','purple','yellow','green'].forEach(c => { if(typeof DOOR_IMG === 'object' && DOOR_IMG[c]){ const im = document.createElement('img'); im.src = DOOR_IMG[c]; im.alt = ''; box.append(im); } });
+    }catch(e){}
+    gate.hidden = false;
+    document.body.classList.add('gated');
+    behind.forEach(n => { n.inert = true; n.setAttribute('aria-hidden','true'); });
+    setTimeout(() => document.getElementById('gateEmail').focus(), 50);
+  }
+  /* keep keyboard focus inside the pop-up where inert is not supported */
+  gate.addEventListener('keydown', e => {
+    if(e.key !== 'Tab') return;
+    const f = Array.from(gate.querySelectorAll('input:not([tabindex="-1"]),button')).filter(x => !x.disabled);
+    if(!f.length) return;
+    if(e.shiftKey && document.activeElement === f[0]){ e.preventDefault(); f[f.length-1].focus(); }
+    else if(!e.shiftKey && document.activeElement === f[f.length-1]){ e.preventDefault(); f[0].focus(); }
+  });
+
+  /* a sign-up that could not be sent last time is tried once more */
+  const pending = get(PENDING);
+  if(pending && canSend()){
+    try{ const rec = JSON.parse(pending); sendHubSpot(rec).then(() => drop(PENDING)).catch(() => {}); }catch(e){ drop(PENDING); }
+  }
+
+  if(get(JOINED) === '1'){ markJoined(); return; }
+  open();
+
+  document.getElementById('gateForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const status = document.getElementById('gateStatus'), email = document.getElementById('gateEmail'), consent = document.getElementById('gateConsent');
+    status.className = 'status';
+    const value = email.value.trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){ status.textContent = 'Please enter a full email address, like name@example.com.'; email.focus(); return; }
+    if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
+    if(document.getElementById('gateWebsite').value){ markJoined(); close(); return; }
+    const record = { email: value, consent: true, consentText: document.getElementById('gateConsentText').textContent, consentedAt: new Date().toISOString(), source: (typeof GLEEA_CONFIG === 'object' ? GLEEA_CONFIG.source : 'holiday-doors-2026') };
+    const btn = document.getElementById('gateBtn'); btn.disabled = true; status.textContent = 'Opening…';
+    try{
+      if(!canSend()) throw new Error('not connected');
+      await sendHubSpot(record);
+      drop(PENDING);
+    }catch(err){
+      /* never lock a family out: let them in and try the sign-up again next visit */
+      set(PENDING, JSON.stringify(record));
+    }
+    markJoined();
+    close();
+  });
+})();
 </script>
 
 <script>
