@@ -1,7 +1,7 @@
 {
   "name": "Gleea Kindness Doors",
   "short_name": "Kindness Doors",
-  "description": "A 24-door holiday kindness countdown for families with children ages 3 to 8.",
+  "description": "A 25-day holiday kindness countdown for families with children ages 3 to 8.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
