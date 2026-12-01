@@ -317,6 +317,28 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.burst{display:none}}
 
+/* my kind acts + share card */
+.acts{border:3px solid var(--shade);border-radius:var(--radius-panel);padding:0;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 32px);background:var(--paper);color:var(--ink);box-shadow:10px 12px 0 var(--shade)}
+.acts::backdrop{background:rgba(11,13,42,.78)}
+.acts[open]{display:block}
+.acts-in{display:grid;gap:14px;padding:clamp(18px,4vw,28px)}
+.acts-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.acts-head h2{font-size:clamp(26px,6vw,34px);margin:0}
+.acts-count{font:800 18px/1.3 var(--font-body);margin:0}
+.acts-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.acts-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;border:2px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--wash)}
+.acts-list .n{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--teal);color:#fff;font:800 15px/1 var(--font-body)}
+.acts-list b{display:block;font-size:16.5px}
+.acts-list .own-txt{margin:4px 0 0;font-style:italic}
+.acts-list .meta{margin:2px 0 0;font-size:13.5px;color:var(--ink-soft)}
+.acts-empty{margin:0;color:var(--ink-soft)}
+.share{display:grid;gap:10px;border-top:2px solid var(--line);padding-top:14px}
+.share h3{margin:0;font-size:21px}
+.share-img{display:block;width:100%;max-width:360px;height:auto;border-radius:14px;border:2px solid var(--shade);margin-inline:auto}
+.share-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.small{font-size:14px}
+.done-msg .see{margin-left:10px}
+
 /* print: every door as a cut-out card */
 #printDoors{display:none}
 @media print{
@@ -362,6 +384,7 @@ body.gated{overflow:hidden}
     </a>
     <div class="top-actions">
       <button type="button" class="btn btn-quiet" id="todayTop">Today’s door</button>
+      <button type="button" class="btn btn-quiet" id="actsTop">My kind acts</button>
       <a class="btn btn-quiet" href="#join">Join</a>
     </div>
   </div>
@@ -535,6 +558,27 @@ body.gated{overflow:hidden}
   </div>
 </footer>
 
+<dialog class="acts" id="actsDlg" aria-labelledby="actsTitle">
+  <div class="acts-in">
+    <div class="acts-head"><h2 id="actsTitle">My kind acts</h2><button type="button" class="btn btn-quiet" id="actsClose">Close</button></div>
+    <p class="acts-count" id="actsCount"></p>
+    <ol class="acts-list" id="actsList"></ol>
+    <div class="share">
+      <h3>Share card</h3>
+      <p class="soft small">Make a picture of your family’s countdown to post or send. It shows how many kind acts you did and your doors, with no names or photos. It is made on this device, and nothing is sent anywhere.</p>
+      <button type="button" class="btn btn-sun" id="shareMake">Make our share card</button>
+      <div id="shareOut" hidden>
+        <img class="share-img" id="shareImg" alt="">
+        <div class="share-actions" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" id="shareBtn" hidden>Share</button>
+          <button type="button" class="btn btn-quiet" id="dlBtn">Download picture</button>
+        </div>
+        <p class="soft small" id="shareHint">On a phone, you can also press and hold the picture to save it.</p>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <div id="printDoors" aria-hidden="true"></div>
 
 <script>
@@ -607,11 +651,13 @@ let done = new Set(clean(saved.done));
 let opened = new Set(clean(saved.opened));
 let picks = {};
 let own = {};
+let acts = {};
+if(saved.acts && typeof saved.acts === 'object'){ for(const k in saved.acts){ const i = +k, v = saved.acts[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && v && typeof v.t === 'string'){ acts[i] = { t: v.t.slice(0, 120), at: typeof v.at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.at) ? v.at : '' }; if(typeof v.own === 'string' && v.own.trim()) acts[i].own = v.own.slice(0, 400); } } }
 if(saved.alt && typeof saved.alt === 'object'){ for(const k in saved.alt){ const i = +k, v = saved.alt[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && (v === 'own' || (Number.isInteger(v) && v >= 0 && v < ALTS[i].length))) picks[i] = v; } }
 if(saved.own && typeof saved.own === 'object'){ for(const k in saved.own){ const i = +k, v = saved.own[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && typeof v === 'string' && v.trim()) own[i] = v.slice(0, 400); } }
 if(false){ for(const k in saved.picks){ const i = +k, v = saved.picks[k]; if(Number.isInteger(i) && i >= 0 && i < DOORS.length && [1,2,3].includes(v)) picks[i] = v; } }
 done.forEach(i => opened.add(i));
-function persist(){ save(STORE_KEY, { done:[...done], opened:[...opened], alt:picks, own }); }
+function persist(){ save(STORE_KEY, { done:[...done], opened:[...opened], alt:picks, own, acts }); }
 
 const now = new Date();
 const todayIndex = now.getMonth() === 11 ? Math.min(now.getDate(), DOORS.length) - 1 : 0;
@@ -817,12 +863,13 @@ function renderCard(){
     const txt = el('div');
     txt.append(el('b', null, 'You lit window ' + d.n + ' in the kindness village.'));
     const undo = el('button','linkish','Mark as not done'); undo.type = 'button';
-    undo.addEventListener('click', () => { done.delete(i); persist(); paintWall(); paintVillage(); renderCard(); });
-    txt.append(el('span', null, 'One more kind thing in the world. '), undo);
+    undo.addEventListener('click', () => { done.delete(i); delete acts[i]; persist(); paintWall(); paintVillage(); renderCard(); });
+    const see = el('button','linkish see','See my kind acts'); see.type = 'button'; see.addEventListener('click', openActs);
+    txt.append(el('span', null, 'One more kind thing in the world. '), undo, see);
     msg.append(mini, txt); body.append(msg);
   } else {
-    const btn = el('button','btn btn-primary done-btn','We did something kind ✓'); btn.type = 'button';
-    btn.addEventListener('click', () => { done.add(i); persist(); track('done', i); paintWall(); paintVillage(i); renderCard(); burst(); });
+    const btn = el('button','btn btn-primary done-btn','We did it!'); btn.type = 'button';
+    btn.addEventListener('click', () => { done.add(i); acts[i] = { t: mode === 'own' ? 'Our own kind idea' : a.t, at: todayISO }; if(mode === 'own' && own[i]) acts[i].own = own[i]; persist(); track('done', i); paintWall(); paintVillage(i); renderCard(); burst(); });
     body.append(btn);
   }
 
@@ -892,7 +939,144 @@ printBox.append(pgrid);
 /* ---------- reset ---------- */
 $('resetBtn').addEventListener('click', () => { $('resetConfirm').hidden = false; });
 $('resetNo').addEventListener('click', () => { $('resetConfirm').hidden = true; });
-$('resetYes').addEventListener('click', () => { done.clear(); opened.clear(); picks = {}; own = {}; persist(); $('resetConfirm').hidden = true; current = todayIndex; paintWall(); paintVillage(); renderCard(); });
+$('resetYes').addEventListener('click', () => { done.clear(); opened.clear(); picks = {}; own = {}; acts = {}; persist(); $('resetConfirm').hidden = true; current = todayIndex; paintWall(); paintVillage(); renderCard(); });
+
+/* ---------- my kind acts ---------- */
+const actsDlg = $('actsDlg');
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function niceDate(iso){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? MONTHS[+m[2] - 1] + ' ' + (+m[3]) : ''; }
+function renderActs(){
+  const list = $('actsList'); list.textContent = '';
+  const ids = [...done].sort((x, y) => x - y);
+  $('actsCount').textContent = ids.length === 1 ? 'You did 1 of 25 kind acts.' : 'You did ' + ids.length + ' of 25 kind acts.';
+  if(!ids.length){ list.append(el('li','acts-empty', 'No kind acts yet. Open a door, do it together, then tap We did it!')); list.lastChild.style.cssText = 'display:block;background:none;border:0;padding:0'; }
+  ids.forEach(i => {
+    const d = DOORS[i], r = acts[i] || { t: d.t };
+    const li = el('li'), num = el('span','n', String(d.n)), body = el('div');
+    body.append(el('b', null, r.t));
+    if(r.own) body.append(el('p','own-txt', r.own));
+    body.append(el('p','meta', 'Day ' + d.n + ' · ' + d.skill + (r.at ? ' · done ' + niceDate(r.at) : '')));
+    li.append(num, body); list.append(li);
+  });
+  $('shareMake').disabled = !ids.length;
+  $('shareOut').hidden = true;
+}
+function openActs(){
+  renderActs();
+  if(typeof actsDlg.showModal === 'function'){ if(!actsDlg.open) actsDlg.showModal(); }
+  else { actsDlg.setAttribute('open', ''); actsDlg.scrollIntoView(); }
+  $('actsClose').focus();
+}
+function closeActs(){ if(typeof actsDlg.close === 'function') actsDlg.close(); else actsDlg.removeAttribute('open'); }
+$('actsTop').addEventListener('click', openActs);
+$('actsClose').addEventListener('click', closeActs);
+actsDlg.addEventListener('click', e => { if(e.target === actsDlg) closeActs(); });
+
+/* ---------- share card: drawn on this device, never uploaded ---------- */
+/* Draws the Kindness Doors share card. Pure canvas, made on the device. No names or photos. */
+function drawShareCard(ctx, o){
+  const W = 1080, H = 1350, total = o.total || 25, n = Math.max(0, Math.min(o.n, total));
+  const FD = o.fontD || '"Bricolage Grotesque", sans-serif', FB = o.fontB || '"Nunito Sans", sans-serif';
+  const center = (txt, y, font, fill, spacing) => {
+    ctx.font = font; ctx.fillStyle = fill; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    if('letterSpacing' in ctx) ctx.letterSpacing = spacing || '0px';
+    ctx.fillText(txt, W / 2, y);
+    if('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  };
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+
+  /* night sky */
+  ctx.fillStyle = '#13163a'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, 560, 40, W / 2, 560, 640);
+  g.addColorStop(0, 'rgba(255,233,160,0.16)'); g.addColorStop(1, 'rgba(255,233,160,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for(let i = 0; i < 70; i++){
+    ctx.beginPath(); ctx.arc((i * 373) % W + 6, (i * 541) % H + 6, i % 5 ? 2.2 : 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = i % 3 ? 'rgba(243,198,58,0.40)' : 'rgba(243,198,58,0.75)'; ctx.fill();
+  }
+
+  /* frame */
+  ctx.lineWidth = 6; ctx.strokeStyle = '#f3c63a'; rr(36, 36, W - 72, H - 72, 44); ctx.stroke();
+
+  center('OUR FAMILY’S KINDNESS DOORS', 140, '800 38px ' + FB, '#f3c63a', '4px');
+
+  /* the five fairy doors */
+  const order = ['red', 'blue', 'purple', 'yellow', 'green'];
+  const dh = 220, gap = 20;
+  const sizes = order.map(k => { const im = o.doors && o.doors[k]; return im ? Math.round(dh * im.width / im.height) : 0; });
+  const rowW = sizes.reduce((a, b) => a + b, 0) + gap * (order.length - 1);
+  let x = (W - rowW) / 2;
+  order.forEach((k, j) => {
+    const im = o.doors && o.doors[k]; if(!im) return;
+    const lift = [24, 8, 0, 8, 24][j];
+    ctx.save(); ctx.shadowColor = 'rgba(255,233,160,0.55)'; ctx.shadowBlur = 34;
+    ctx.drawImage(im, x, 190 + lift, sizes[j], dh); ctx.restore();
+    x += sizes[j] + gap;
+  });
+
+  /* the number */
+  center(String(n), 760, '800 300px ' + FD, '#f3c63a');
+  center(n === 1 ? 'kind act done together' : 'kind acts done together', 860, '700 68px ' + FD, '#fffdf7');
+  center(n >= total ? 'Every door in our 25-day countdown' : 'in our 25-day holiday kindness countdown', 930, '600 38px ' + FB, '#c9cbe0');
+
+  /* 25 windows, lit for each door done */
+  const ws = 30, wg = 8, lit = new Set(o.lit || []);
+  const wx0 = (W - (total * ws + (total - 1) * wg)) / 2;
+  for(let i = 0; i < total; i++){
+    const wx = wx0 + i * (ws + wg), wy = 1005;
+    ctx.save();
+    if(lit.has(i)){ ctx.shadowColor = 'rgba(255,233,160,0.9)'; ctx.shadowBlur = 16; ctx.fillStyle = '#ffe9a0'; }
+    else ctx.fillStyle = '#2c3166';
+    rr(wx, wy, ws, ws + 8, 6); ctx.fill(); ctx.restore();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#05061a'; rr(wx, wy, ws, ws + 8, 6); ctx.stroke();
+  }
+
+  /* Gleea mark */
+  ctx.font = '800 60px ' + FD;
+  const word = 'Gleea', ww = ctx.measureText(word).width, hs = 70, groupW = hs + 18 + ww, gx = (W - groupW) / 2, gy = 1150;
+  ctx.fillStyle = '#fbfbf8'; rr(gx, gy, hs, hs + 4, 16); ctx.fill();
+  if(o.heart){ const hw = hs * .82, hh = hw * o.heart.height / o.heart.width; ctx.drawImage(o.heart, gx + (hs - hw) / 2, gy + (hs + 4 - hh) / 2, hw, hh); }
+  ctx.fillStyle = '#fffdf7'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(word, gx + hs + 18, gy + (hs + 4) / 2 + 2);
+  center('gleeahq.com', 1280, '700 34px ' + FB, '#c9cbe0');
+}
+
+function loadImg(src){ return new Promise(res => { if(!src){ res(null); return; } const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
+let shareBlob = null, shareUrl = '';
+async function makeShareCard(){
+  const btn = $('shareMake'); btn.disabled = true; btn.textContent = 'Making your card…';
+  try{
+    if(document.fonts && document.fonts.load){
+      await Promise.race([Promise.all(['800 300px "Bricolage Grotesque"','700 68px "Bricolage Grotesque"','800 38px "Nunito Sans"','600 38px "Nunito Sans"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
+    }
+    const heartCss = getComputedStyle(document.documentElement).getPropertyValue('--heart-img');
+    const hm = /url\(["']?(.*?)["']?\)/.exec(heartCss || '');
+    const keys = ['red','blue','purple','yellow','green'];
+    const imgs = await Promise.all(keys.map(k => loadImg(DOOR_IMG[k])));
+    const doors = {}; keys.forEach((k, j) => { doors[k] = imgs[j]; });
+    const heart = await loadImg(hm ? hm[1] : '');
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
+    drawShareCard(c.getContext('2d'), { n: done.size, total: DOORS.length, lit: [...done], doors, heart });
+    shareBlob = await new Promise(r => c.toBlob(r, 'image/png'));
+    if(shareUrl) URL.revokeObjectURL(shareUrl);
+    shareUrl = shareBlob ? URL.createObjectURL(shareBlob) : c.toDataURL('image/png');
+    const img = $('shareImg'); img.src = shareUrl;
+    img.alt = 'Share card: ' + done.size + (done.size === 1 ? ' kind act' : ' kind acts') + ' done together in our Kindness Doors countdown, from Gleea';
+    const file = shareBlob && typeof File === 'function' ? new File([shareBlob], 'gleea-kindness-doors.png', { type: 'image/png' }) : null;
+    $('shareBtn').hidden = !(file && navigator.canShare && navigator.canShare({ files: [file] }));
+    $('shareBtn').onclick = async () => { try{ await navigator.share({ files: [file], title: 'Our Kindness Doors' }); }catch(e){} };
+    $('shareOut').hidden = false;
+  }catch(e){
+    $('shareOut').hidden = true;
+  }
+  btn.disabled = !done.size; btn.textContent = 'Make our share card again';
+}
+$('shareMake').addEventListener('click', makeShareCard);
+$('dlBtn').addEventListener('click', () => {
+  if(!shareUrl) return;
+  const a = document.createElement('a'); a.href = shareUrl; a.download = 'gleea-kindness-doors.png';
+  document.body.append(a); a.click(); a.remove();
+});
 
 /* ---------- anonymous usage counts ---------- */
 const privacySignal = navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1';
