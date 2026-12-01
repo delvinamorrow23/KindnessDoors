@@ -355,6 +355,10 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
 }
 
 #gateStatus.warn{color:#9a3412}
+.gate .hs-box{min-height:180px;margin:6px 0 4px;background:#fff;border-radius:12px}
+.gate .hs-box .hs-form-frame{width:100%}
+.gate .hs-wait{color:var(--ink-soft);font-size:15px;margin:8px 0}
+.gate .back{margin-top:6px}
 
 /* sign-up gate */
 .gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) var(--gutter-r) max(16px,env(safe-area-inset-bottom,0px)) var(--gutter-l);background:rgba(11,13,42,.82);overflow-y:auto}
@@ -490,16 +494,10 @@ body.gated{overflow:hidden}
         <p>Get a short family kindness idea from Gleea now and then. The countdown is free.</p>
         <p class="soft fine" style="margin-top:10px">We never ask for a child’s name, email or photo.</p>
       </div>
-      <form id="joinForm" novalidate>
-        <div class="field">
-          <label for="email">Your email</label>
-          <input type="email" id="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
-        </div>
-        <div class="hp" aria-hidden="true"><label for="joinTrap">Do not fill this in</label><input type="text" id="joinTrap" name="gk_trap" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
-        <label class="check"><input type="checkbox" id="consent" required><span id="consentText">I’m 18 or older and I’d like to get family kindness emails from Gleea. I can unsubscribe at any time.</span></label>
-        <button type="submit" class="btn btn-primary" id="joinBtn">Join Gleea</button>
+      <div class="join-open">
+        <button type="button" class="btn btn-primary" id="joinOpen">Join Gleea</button>
         <p class="status" role="status" id="joinStatus"></p>
-      </form>
+      </div>
     </div>
   </div>
 </section>
@@ -1162,7 +1160,7 @@ function noteHsError(info){
   try{ localStorage.setItem('gleea-doors-hserr-v1', JSON.stringify(Object.assign({ at: new Date().toISOString() }, info || {}))); }catch(e){}
   if(window.console) console.warn('Gleea sign-up did not reach HubSpot', info);
 }
-$('joinForm').addEventListener('submit', async e => {
+$('joinForm') && $('joinForm').addEventListener('submit', async e => {
   e.preventDefault();
   const status = $('joinStatus'), email = $('email'), consent = $('consent');
   status.className = 'status';
@@ -1255,17 +1253,17 @@ connect();
     <div class="gate-doors" id="gateDoors" aria-hidden="true"></div>
     <p class="label soft">For grown-ups</p>
     <h2 id="gateTitle">Sign up to open the 25 doors.</h2>
-    <p id="gateLede">Enter your email to start your family’s kindness countdown. It’s free. You’ll also get a short family kindness idea from Gleea now and then.</p>
+    <p id="gateLede">Sign up with your email to start your family’s kindness countdown. It’s free. You’ll also get a short family kindness idea from Gleea now and then.</p>
     <form id="gateForm" novalidate>
-      <div class="field">
-        <label for="gateEmail">Your email</label>
-        <input type="email" id="gateEmail" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
-      </div>
-      <div class="hp" aria-hidden="true"><label for="gateTrap">Do not fill this in</label><input type="text" id="gateTrap" name="gk_trap" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
       <label class="check"><input type="checkbox" id="gateConsent" required><span id="gateConsentText">I’m 18 or older and I’d like to get family kindness emails from Gleea. I can unsubscribe at any time.</span></label>
-      <button type="submit" class="btn btn-primary" id="gateBtn">Open the doors →</button>
+      <button type="submit" class="btn btn-primary" id="gateBtn">Continue →</button>
       <p class="status" role="status" id="gateStatus"></p>
     </form>
+    <div id="gateHs" hidden>
+      <p class="hs-wait" id="gateHsWait">Loading the sign-up box…</p>
+      <div class="hs-box" id="gateHsBox"></div>
+      <p class="status" role="status" id="gateHsStatus"></p>
+    </div>
     <p class="gate-skip"><button type="button" class="linkish" id="gateSkip">Look around first</button><br><span class="soft small">Doors 1 and 2 are free to try.</span></p>
     <p class="fine">We never ask for a child’s name, email or photo. Your doors stay on this device. Gleea is not affiliated with or endorsed by Sesame Workshop.</p>
   </div>
@@ -1281,7 +1279,9 @@ connect();
   const get = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
   const set = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
   const drop = k => { try{ localStorage.removeItem(k); }catch(e){} };
-  const canSend = () => typeof sendHubSpot === 'function' && typeof hubspotReady === 'function' && hubspotReady();
+  const HS = { portalId: '246609504', formId: 'd8886956-d405-472e-a604-bb381fc171bc', region: 'na2', src: 'https://js-na2.hsforms.net/forms/embed/246609504.js' };
+  let hsLoaded = false, hsReady = false, hsTimer = null;
+  drop(PENDING);
   const joined = () => get(JOINED) === '1';
   const title = document.getElementById('gateTitle');
   let after = null, returnTo = null, doorsDrawn = false;
@@ -1315,10 +1315,11 @@ connect();
     after = then || null;
     returnTo = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     document.getElementById('gateStatus').textContent = '';
+    showStep(1);
     gate.hidden = false;
     document.body.classList.add('gated');
     behind.forEach(n => { n.inert = true; n.setAttribute('aria-hidden','true'); });
-    setTimeout(() => document.getElementById('gateEmail').focus(), 50);
+    setTimeout(() => document.getElementById('gateConsent').focus(), 50);
   }
   function skip(){ after = null; close(); }
   document.getElementById('gateX').addEventListener('click', skip);
@@ -1328,7 +1329,7 @@ connect();
   gate.addEventListener('keydown', e => {
     if(e.key === 'Escape'){ e.preventDefault(); skip(); return; }
     if(e.key !== 'Tab') return;
-    const f = Array.from(gate.querySelectorAll('input:not([tabindex="-1"]),button')).filter(x => !x.disabled);
+    const f = Array.from(gate.querySelectorAll('input:not([tabindex="-1"]),button,iframe')).filter(x => !x.disabled && x.offsetParent !== null);
     if(!f.length) return;
     if(e.shiftKey && document.activeElement === f[0]){ e.preventDefault(); f[f.length-1].focus(); }
     else if(!e.shiftKey && document.activeElement === f[f.length-1]){ e.preventDefault(); f[0].focus(); }
@@ -1387,38 +1388,66 @@ connect();
     new MutationObserver(() => { if(js.classList.contains('ok') && !joined()) markJoined(); }).observe(js, { attributes:true, attributeFilter:['class'] });
   }
 
-  /* a sign-up that could not be sent last time is tried once more */
-  const pending = get(PENDING);
-  if(pending && canSend()){
-    try{ const rec = JSON.parse(pending); sendHubSpot(rec).then(() => drop(PENDING)).catch(() => {}); }catch(e){ drop(PENDING); }
+  /* step 1: the grown-up confirms they are 18 or older. step 2: HubSpot's own sign-up box. */
+  function showStep(n){
+    document.getElementById('gateForm').hidden = n !== 1;
+    document.getElementById('gateHs').hidden = n !== 2;
+    if(n === 2) loadHs();
   }
-
-  document.getElementById('gateForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const status = document.getElementById('gateStatus'), email = document.getElementById('gateEmail'), consent = document.getElementById('gateConsent');
-    status.className = 'status';
-    const value = email.value.trim();
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){ status.textContent = 'Please enter a full email address, like name@example.com.'; email.focus(); return; }
-    if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
+  function hsFail(){
+    /* never lock a family out: if the sign-up box can't load, say so and let them in */
+    const st = document.getElementById('gateHsStatus');
+    document.getElementById('gateHsWait').hidden = true;
+    st.textContent = 'The sign-up box isn’t loading right now. The doors are open, and you can sign up on your next visit.';
+    st.className = 'status warn';
     const then = after; after = null;
-    if(document.getElementById('gateTrap').value){ markJoined(); close(); return; }
-    const record = { email: value, consent: true, consentText: document.getElementById('gateConsentText').textContent, consentedAt: new Date().toISOString(), source: (typeof GLEEA_CONFIG === 'object' ? GLEEA_CONFIG.source : 'holiday-doors-2026') };
-    const btn = document.getElementById('gateBtn'); btn.disabled = true; status.textContent = 'Opening…';
-    try{
-      if(!canSend()) throw new Error('not connected');
-      await sendHubSpot(record);
-      drop(PENDING);
-    }catch(err){
-      /* never lock a family out: say so, let them in, and try the sign-up again next visit */
-      set(PENDING, JSON.stringify(record));
-      status.textContent = 'We couldn’t save your sign-up just now. The doors are open, and we’ll try again on your next visit.';
-      status.className = 'status warn';
-      await new Promise(res => setTimeout(res, 3200));
-    }
-    btn.disabled = false;
+    setTimeout(() => { if(gate.hidden) return; letIn(then, false); }, 3200);
+  }
+  function loadHs(){
+    if(hsReady){ document.getElementById('gateHsWait').hidden = true; return; }
+    clearTimeout(hsTimer); hsTimer = setTimeout(() => { if(!hsReady) hsFail(); }, 12000);
+    if(hsLoaded) return;
+    hsLoaded = true;
+    const box = document.getElementById('gateHsBox');
+    const f = document.createElement('div');
+    f.className = 'hs-form-frame';
+    f.setAttribute('data-region', HS.region); f.setAttribute('data-form-id', HS.formId); f.setAttribute('data-portal-id', HS.portalId);
+    box.append(f);
+    const s = document.createElement('script');
+    s.src = HS.src; s.defer = true; s.onerror = () => { clearTimeout(hsTimer); hsFail(); };
+    document.head.append(s);
+  }
+  const ours = e => !e || !e.detail || !e.detail.formId || e.detail.formId === HS.formId;
+  window.addEventListener('hs-form-event:on-ready', e => { if(!ours(e)) return; hsReady = true; clearTimeout(hsTimer); document.getElementById('gateHsWait').hidden = true; });
+  window.addEventListener('hs-form-event:on-submission:success', e => {
+    if(!ours(e)) return;
+    const st = document.getElementById('gateHsStatus');
+    st.textContent = 'Thank you. Your doors are open.'; st.className = 'status ok';
+    const then = after; after = null;
+    setTimeout(() => letIn(then, true), 1400);
+  });
+  window.addEventListener('hs-form-event:on-submission:failed', e => {
+    if(!ours(e)) return;
+    const st = document.getElementById('gateHsStatus');
+    st.textContent = 'That didn’t go through. Please check your email address and try again.'; st.className = 'status warn';
+  });
+  function letIn(then, signedUp){
     markJoined();
-    close();
+    if(!gate.hidden) close();
     if(then) then();
+  }
+  /* the sign-up spot lower on the page opens the same pop-up */
+  const joinBtn = document.getElementById('joinOpen');
+  if(joinBtn) joinBtn.addEventListener('click', () => open('Join Gleea for family kindness ideas.'));
+
+  document.getElementById('gateForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const status = document.getElementById('gateStatus'), consent = document.getElementById('gateConsent');
+    status.className = 'status';
+    if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
+    status.textContent = '';
+    showStep(2);
+    const box = document.getElementById('gateHsBox'); if(box && box.scrollIntoView) setTimeout(() => box.scrollIntoView({ block:'nearest' }), 60);
   });
 
   if(joined()){ markJoined(); return; }
