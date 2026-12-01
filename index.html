@@ -357,16 +357,23 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
 /* sign-up gate */
 .gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) var(--gutter-r) max(16px,env(safe-area-inset-bottom,0px)) var(--gutter-l);background:rgba(11,13,42,.82);overflow-y:auto}
 .gate[hidden]{display:none}
-.gate-card{width:min(460px,100%);background:var(--paper);color:var(--ink);border:3px solid var(--shade);border-radius:var(--radius-panel);box-shadow:10px 12px 0 var(--shade);padding:clamp(20px,5vw,32px);text-align:left}
+.gate-card{position:relative;width:min(460px,100%);background:var(--paper);color:var(--ink);border:3px solid var(--shade);border-radius:var(--radius-panel);box-shadow:10px 12px 0 var(--shade);padding:clamp(20px,5vw,32px);text-align:left}
+.gate-x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:2px solid var(--shade);background:var(--paper);color:var(--ink);font:800 22px/1 var(--font-body);cursor:pointer;display:grid;place-items:center}
+.gate-x:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
 .gate-doors{display:flex;justify-content:center;gap:6px;margin:-4px 0 10px}
 .gate-doors img{width:52px;height:auto}
 .gate h2{font-size:clamp(26px,6vw,34px);line-height:1.05;margin:4px 0 10px}
 .gate p{margin:0 0 10px}
 .gate .field input{margin-bottom:2px}
 .gate .btn{width:100%;margin-top:4px}
+.gate .gate-skip{text-align:center;margin:10px 0 0}
+.gate .gate-skip .linkish{color:var(--ink-soft)}
 .gate .fine{font-size:13.5px;color:var(--ink-soft);margin:12px 0 0}
 body.gated{overflow:hidden}
-@media print{.gate{display:none!important}body.gated{overflow:visible}}
+.door .lock{display:inline-block;margin-right:3px}
+@media print{.gate{display:none!important}body.gated{overflow:visible}
+  body.doors-locked #printDoors .pgrid article:nth-of-type(n+3){display:none!important}
+  body.doors-locked #printDoors .pgrid h3.grp:not(:first-of-type){display:none!important}}
 </style>
 </head>
 <body>
@@ -1227,6 +1234,7 @@ connect();
 </script>
 <div class="gate" id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateLede">
   <div class="gate-card">
+    <button type="button" class="gate-x" id="gateX" aria-label="Close and look around">×</button>
     <div class="gate-doors" id="gateDoors" aria-hidden="true"></div>
     <p class="label soft">For grown-ups</p>
     <h2 id="gateTitle">Sign up to open the 25 doors.</h2>
@@ -1241,44 +1249,67 @@ connect();
       <button type="submit" class="btn btn-primary" id="gateBtn">Open the doors →</button>
       <p class="status" role="status" id="gateStatus"></p>
     </form>
+    <p class="gate-skip"><button type="button" class="linkish" id="gateSkip">Look around first</button><br><span class="soft small">Doors 1 and 2 are free to try.</span></p>
     <p class="fine">We never ask for a child’s name, email or photo. Your doors stay on this device. Gleea is not affiliated with or endorsed by Sesame Workshop.</p>
   </div>
 </div>
 
 <script>
-/* sign-up gate: shows once per device until a grown-up signs up */
+/* sign-up gate: shows on each visit until a grown-up signs up. It can be closed.
+   Doors 1 and 2 are free. Later doors and new ideas ask for the sign-up first. */
 (function(){
-  const JOINED = 'gleea-doors-joined-v1', PENDING = 'gleea-doors-pending-v1';
+  const JOINED = 'gleea-doors-joined-v1', PENDING = 'gleea-doors-pending-v1', FREE = 2;
   const gate = document.getElementById('gate');
   const behind = Array.from(document.body.children).filter(n => n !== gate && n.tagName !== 'SCRIPT');
   const get = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
   const set = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
   const drop = k => { try{ localStorage.removeItem(k); }catch(e){} };
   const canSend = () => typeof sendHubSpot === 'function' && typeof hubspotReady === 'function' && hubspotReady();
+  const joined = () => get(JOINED) === '1';
+  const title = document.getElementById('gateTitle');
+  let after = null, returnTo = null, doorsDrawn = false;
+  const LOCK_SVG = '<svg viewBox="0 0 12 14" width="9" height="11" style="vertical-align:-1px"><rect x="1" y="6" width="10" height="7.5" rx="1.5" fill="currentColor"/><path d="M3.5 6V4.3a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
 
   function markJoined(){
     set(JOINED, '1');
+    document.body.classList.remove('doors-locked');
     const j = document.getElementById('join'); if(j) j.hidden = true;
     document.querySelectorAll('a[href="#join"]').forEach(a => { a.hidden = true; });
+    if(typeof paintWall === 'function') paintWall();
+    if(typeof renderCard === 'function') renderCard();
   }
   function close(){
     gate.hidden = true;
     document.body.classList.remove('gated');
     behind.forEach(n => { n.inert = false; n.removeAttribute('aria-hidden'); });
-    const t = document.getElementById('doors'); if(t && t.focus){ t.setAttribute('tabindex','-1'); t.focus({ preventScroll:true }); }
+    const t = (returnTo && document.contains(returnTo)) ? returnTo : document.getElementById('doors');
+    returnTo = null;
+    if(t && t.focus){ if(t.id === 'doors') t.setAttribute('tabindex','-1'); t.focus({ preventScroll:true }); }
   }
-  function open(){
-    try{
-      const box = document.getElementById('gateDoors');
-      ['red','blue','purple','yellow','green'].forEach(c => { if(typeof DOOR_IMG === 'object' && DOOR_IMG[c]){ const im = document.createElement('img'); im.src = DOOR_IMG[c]; im.alt = ''; box.append(im); } });
-    }catch(e){}
+  function open(heading, then){
+    if(!doorsDrawn){
+      doorsDrawn = true;
+      try{
+        const box = document.getElementById('gateDoors');
+        ['red','blue','purple','yellow','green'].forEach(c => { if(typeof DOOR_IMG === 'object' && DOOR_IMG[c]){ const im = document.createElement('img'); im.src = DOOR_IMG[c]; im.alt = ''; box.append(im); } });
+      }catch(e){}
+    }
+    title.textContent = heading || 'Sign up to open the 25 doors.';
+    after = then || null;
+    returnTo = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    document.getElementById('gateStatus').textContent = '';
     gate.hidden = false;
     document.body.classList.add('gated');
     behind.forEach(n => { n.inert = true; n.setAttribute('aria-hidden','true'); });
     setTimeout(() => document.getElementById('gateEmail').focus(), 50);
   }
-  /* keep keyboard focus inside the pop-up where inert is not supported */
+  function skip(){ after = null; close(); }
+  document.getElementById('gateX').addEventListener('click', skip);
+  document.getElementById('gateSkip').addEventListener('click', skip);
+  gate.addEventListener('click', e => { if(e.target === gate) skip(); });
+  /* keep keyboard focus inside the pop-up where inert is not supported; Escape closes it */
   gate.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){ e.preventDefault(); skip(); return; }
     if(e.key !== 'Tab') return;
     const f = Array.from(gate.querySelectorAll('input:not([tabindex="-1"]),button')).filter(x => !x.disabled);
     if(!f.length) return;
@@ -1286,14 +1317,64 @@ connect();
     else if(!e.shiftKey && document.activeElement === f[f.length-1]){ e.preventDefault(); f[0].focus(); }
   });
 
+  /* doors after day 2 wait for the sign-up */
+  const locked = i => !joined() && i >= FREE && !(typeof opened === 'object' && opened.has(i));
+  if(typeof openDoor === 'function'){
+    const realOpen = openDoor;
+    openDoor = function(i, fromWall){
+      if(locked(i)){
+        if(typeof select === 'function') select(i);
+        open('Sign up to open door ' + (i + 1) + '.', () => realOpen(i, fromWall));
+        return;
+      }
+      return realOpen(i, fromWall);
+    };
+  }
+  if(typeof paintWall === 'function'){
+    const realPaint = paintWall;
+    paintWall = function(){
+      realPaint();
+      if(typeof doorEls !== 'object') return;
+      doorEls.forEach((b, i) => {
+        const l = locked(i);
+        b.classList.toggle('locked', l);
+        if(l){
+          b.setAttribute('aria-label', b.getAttribute('aria-label') + ', sign up to open');
+          const cap = b.querySelector('.cap');
+          if(cap && cap.textContent.indexOf('Today') !== 0 && cap.textContent !== 'Done'){ cap.textContent = ''; const k = document.createElement('span'); k.className = 'lock'; k.setAttribute('aria-hidden','true'); k.innerHTML = LOCK_SVG; cap.append(k, document.createTextNode('Dec ' + (i + 1))); }
+        }
+      });
+    };
+  }
+  if(typeof renderCard === 'function'){
+    const realRender = renderCard;
+    renderCard = function(){
+      realRender();
+      if(typeof current !== 'number' || !locked(current)) return;
+      const box = document.querySelector('#card .closed'); if(!box) return;
+      const soft = box.querySelector('p.soft'); if(soft) soft.textContent = 'One small kind act to lead together is waiting inside. Sign up free to open it.';
+      const go = box.querySelector('.btn-primary'); if(go) go.textContent = 'Sign up to open door ' + (current + 1) + ' →';
+    };
+  }
+  /* "Try a different idea" waits for the sign-up too */
+  document.addEventListener('click', e => {
+    if(joined()) return;
+    const b = e.target.closest && e.target.closest('#card .swap .pill');
+    if(!b || b.textContent.trim() !== 'Try a different idea') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    open('Sign up for more kind ideas.', () => { const again = Array.from(document.querySelectorAll('#card .swap .pill')).find(x => x.textContent.trim() === 'Try a different idea'); if(again) again.click(); });
+  }, true);
+  /* signing up with the form lower on the page counts too */
+  const js = document.getElementById('joinStatus');
+  if(js && typeof MutationObserver === 'function'){
+    new MutationObserver(() => { if(js.classList.contains('ok') && !joined()) markJoined(); }).observe(js, { attributes:true, attributeFilter:['class'] });
+  }
+
   /* a sign-up that could not be sent last time is tried once more */
   const pending = get(PENDING);
   if(pending && canSend()){
     try{ const rec = JSON.parse(pending); sendHubSpot(rec).then(() => drop(PENDING)).catch(() => {}); }catch(e){ drop(PENDING); }
   }
-
-  if(get(JOINED) === '1'){ markJoined(); return; }
-  open();
 
   document.getElementById('gateForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -1302,6 +1383,7 @@ connect();
     const value = email.value.trim();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){ status.textContent = 'Please enter a full email address, like name@example.com.'; email.focus(); return; }
     if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
+    const then = after; after = null;
     if(document.getElementById('gateWebsite').value){ markJoined(); close(); return; }
     const record = { email: value, consent: true, consentText: document.getElementById('gateConsentText').textContent, consentedAt: new Date().toISOString(), source: (typeof GLEEA_CONFIG === 'object' ? GLEEA_CONFIG.source : 'holiday-doors-2026') };
     const btn = document.getElementById('gateBtn'); btn.disabled = true; status.textContent = 'Opening…';
@@ -1313,9 +1395,17 @@ connect();
       /* never lock a family out: let them in and try the sign-up again next visit */
       set(PENDING, JSON.stringify(record));
     }
+    btn.disabled = false;
     markJoined();
     close();
+    if(then) then();
   });
+
+  if(joined()){ markJoined(); return; }
+  document.body.classList.add('doors-locked');
+  if(typeof paintWall === 'function') paintWall();
+  if(typeof renderCard === 'function') renderCard();
+  open();
 })();
 </script>
 
