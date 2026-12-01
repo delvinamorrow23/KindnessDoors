@@ -354,6 +354,8 @@ th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-
   #printDoors h3.grp{grid-column:1/-1;font-size:15px;margin:8px 0 0}
 }
 
+#gateStatus.warn{color:#9a3412}
+
 /* sign-up gate */
 .gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) var(--gutter-r) max(16px,env(safe-area-inset-bottom,0px)) var(--gutter-l);background:rgba(11,13,42,.82);overflow-y:auto}
 .gate[hidden]{display:none}
@@ -493,7 +495,7 @@ body.gated{overflow:hidden}
           <label for="email">Your email</label>
           <input type="email" id="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
         </div>
-        <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
+        <div class="hp" aria-hidden="true"><label for="joinTrap">Do not fill this in</label><input type="text" id="joinTrap" name="gk_trap" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
         <label class="check"><input type="checkbox" id="consent" required><span id="consentText">I’m 18 or older and I’d like to get family kindness emails from Gleea. I can unsubscribe at any time.</span></label>
         <button type="submit" class="btn btn-primary" id="joinBtn">Join Gleea</button>
         <p class="status" role="status" id="joinStatus"></p>
@@ -599,7 +601,7 @@ body.gated{overflow:hidden}
    hubspot: your HubSpot account number and the ID of a HubSpot form that has an
      Email field. The page sends only the email address to that form. Leave formId
      empty to keep sign-up in preview. */
-const GLEEA_CONFIG = { signupEndpoint: '', usageEndpoint: '', hubspot: { portalId: '246609504', formId: 'd8886956-d405-472e-a604-bb381fc171bc' }, source: 'holiday-doors-2026' };
+const GLEEA_CONFIG = { signupEndpoint: '', usageEndpoint: '', hubspot: { portalId: '246609504', formId: 'd8886956-d405-472e-a604-bb381fc171bc', hosts: ['https://api-na2.hsforms.com', 'https://api.hsforms.com'] }, source: 'holiday-doors-2026' };
 
 const THEMES = { S:{ name:'Sharing, even when it’s hard' }, H:{ name:'Helping' }, C:{ name:'Comfort and noticing' }, R:{ name:'Making room' }, E:{ name:'Everyday kindness' } };
 const DAY_GROUPS = [{"h": "Days 1 to 7 (Dec 1 to 7)", "from": 1, "to": 7}, {"h": "Days 8 to 14 (Dec 8 to 14)", "from": 8, "to": 14}, {"h": "Days 15 to 21 (Dec 15 to 21)", "from": 15, "to": 21}, {"h": "Days 22 to 25 (Dec 22 to 25)", "from": 22, "to": 25}];
@@ -1142,8 +1144,23 @@ function hubspotReady(){ const h = GLEEA_CONFIG.hubspot; return !!(h && /^\d+$/.
 async function sendHubSpot(record){
   const h = GLEEA_CONFIG.hubspot;
   const body = { fields: [{ objectTypeId: '0-1', name: 'email', value: record.email }], context: { pageUri: location.origin + location.pathname, pageName: document.title } };
-  const r = await fetch('https://api.hsforms.com/submissions/v3/integration/submit/' + h.portalId + '/' + h.formId, { method:'POST', credentials:'omit', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
-  if(!r.ok) throw new Error('bad status');
+  const hosts = (h.hosts && h.hosts.length) ? h.hosts : ['https://api.hsforms.com'];
+  let last = null;
+  for(const host of hosts){
+    let r;
+    try{ r = await fetch(host + '/submissions/v3/integration/submit/' + h.portalId + '/' + h.formId, { method:'POST', credentials:'omit', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) }); }
+    catch(e){ last = { host: host, status: 'network', detail: String(e && e.message || e) }; continue; }
+    if(r.ok){ try{ localStorage.removeItem('gleea-doors-hserr-v1'); }catch(e){} return; }
+    let detail = ''; try{ detail = (await r.text()).slice(0, 600); }catch(e){}
+    last = { host: host, status: r.status, detail: detail };
+    if(r.status === 400 || r.status === 429) break;
+  }
+  noteHsError(last);
+  throw new Error('HubSpot did not accept the sign-up');
+}
+function noteHsError(info){
+  try{ localStorage.setItem('gleea-doors-hserr-v1', JSON.stringify(Object.assign({ at: new Date().toISOString() }, info || {}))); }catch(e){}
+  if(window.console) console.warn('Gleea sign-up did not reach HubSpot', info);
 }
 $('joinForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -1152,7 +1169,7 @@ $('joinForm').addEventListener('submit', async e => {
   const value = email.value.trim();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){ status.textContent = 'Please enter a full email address, like name@example.com.'; email.focus(); return; }
   if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
-  if($('website').value){ status.textContent = 'Thanks! You’re on the list.'; status.className = 'status ok'; return; }
+  if($('joinTrap').value){ status.textContent = 'Thanks! You’re on the list.'; status.className = 'status ok'; return; }
   const record = { email: value, consent: true, consentText: $('consentText').textContent, consentedAt: new Date().toISOString(), source: GLEEA_CONFIG.source };
   const btn = $('joinBtn'); btn.disabled = true; status.textContent = 'Sending…';
   try{
@@ -1244,7 +1261,7 @@ connect();
         <label for="gateEmail">Your email</label>
         <input type="email" id="gateEmail" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
       </div>
-      <div class="hp" aria-hidden="true"><label for="gateWebsite">Leave this empty</label><input type="text" id="gateWebsite" name="website" tabindex="-1" autocomplete="off"></div>
+      <div class="hp" aria-hidden="true"><label for="gateTrap">Do not fill this in</label><input type="text" id="gateTrap" name="gk_trap" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
       <label class="check"><input type="checkbox" id="gateConsent" required><span id="gateConsentText">I’m 18 or older and I’d like to get family kindness emails from Gleea. I can unsubscribe at any time.</span></label>
       <button type="submit" class="btn btn-primary" id="gateBtn">Open the doors →</button>
       <p class="status" role="status" id="gateStatus"></p>
@@ -1384,7 +1401,7 @@ connect();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){ status.textContent = 'Please enter a full email address, like name@example.com.'; email.focus(); return; }
     if(!consent.checked){ status.textContent = 'Please tick the box to confirm you’re 18 or older and want Gleea emails.'; consent.focus(); return; }
     const then = after; after = null;
-    if(document.getElementById('gateWebsite').value){ markJoined(); close(); return; }
+    if(document.getElementById('gateTrap').value){ markJoined(); close(); return; }
     const record = { email: value, consent: true, consentText: document.getElementById('gateConsentText').textContent, consentedAt: new Date().toISOString(), source: (typeof GLEEA_CONFIG === 'object' ? GLEEA_CONFIG.source : 'holiday-doors-2026') };
     const btn = document.getElementById('gateBtn'); btn.disabled = true; status.textContent = 'Opening…';
     try{
@@ -1392,8 +1409,11 @@ connect();
       await sendHubSpot(record);
       drop(PENDING);
     }catch(err){
-      /* never lock a family out: let them in and try the sign-up again next visit */
+      /* never lock a family out: say so, let them in, and try the sign-up again next visit */
       set(PENDING, JSON.stringify(record));
+      status.textContent = 'We couldn’t save your sign-up just now. The doors are open, and we’ll try again on your next visit.';
+      status.className = 'status warn';
+      await new Promise(res => setTimeout(res, 3200));
     }
     btn.disabled = false;
     markJoined();
